@@ -5,13 +5,15 @@ from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel
 import chromadb
 import google.generativeai as genai
-from sentence_transformers import SentenceTransformer
+from sentence_transformers import SentenceTransformer, CrossEncoder
 
 load_dotenv()
 
 CHROMA_DIR = "./chroma_db"
 COLLECTION_NAME = "problems"
 EMBEDDING_MODEL = "all-MiniLM-L6-v2"
+RERANKER_MODEL = "cross-encoder/ms-marco-MiniLM-L-6-v2"
+CANDIDATE_POOL = 20
 
 state = {}
 
@@ -19,6 +21,7 @@ state = {}
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     state["model"] = SentenceTransformer(EMBEDDING_MODEL)
+    state["reranker"] = CrossEncoder(RERANKER_MODEL)
     client = chromadb.PersistentClient(path=CHROMA_DIR)
     state["collection"] = client.get_collection(COLLECTION_NAME)
 
@@ -26,9 +29,9 @@ async def lifespan(app: FastAPI):
     if not api_key:
         raise RuntimeError("GEMINI_API_KEY not set in .env")
     genai.configure(api_key=api_key)
-    state["gemini"] = genai.GenerativeModel("gemini-2.5-flash")
+    state["gemini"] = genai.GenerativeModel("gemini-flash-lite-latest")
 
-    print(f"Loaded model and ChromaDB collection ({state['collection'].count()} problems)")
+    print(f"Loaded bi-encoder, cross-encoder, ChromaDB ({state['collection'].count()} problems)")
     yield
     state.clear()
 
@@ -47,29 +50,40 @@ class RecommendRequest(BaseModel):
 
 
 def embed_and_retrieve(query: str, top_k: int) -> list[dict]:
+    # Stage 1: bi-encoder — fast, fetches a wider candidate pool
+    candidate_count = min(CANDIDATE_POOL, state["collection"].count())
     query_embedding = state["model"].encode(query).tolist()
     results = state["collection"].query(
         query_embeddings=[query_embedding],
-        n_results=top_k,
+        n_results=candidate_count,
         include=["metadatas", "distances", "documents"],
     )
-    hits = []
+
+    candidates = []
     for metadata, distance, document in zip(
         results["metadatas"][0],
         results["distances"][0],
         results["documents"][0],
     ):
-        hits.append({
+        candidates.append({
             "title": metadata["title"],
             "slug": metadata["slug"],
             "difficulty": metadata["difficulty"],
             "domain": metadata["domain"],
             "tags": metadata["tags"],
             "companyTags": metadata["companyTags"],
-            "similarity_score": round(1 - distance, 4),
+            "bi_encoder_score": round(1 - distance, 4),
             "document": document,
         })
-    return hits
+
+    # Stage 2: cross-encoder — reads (query, document) together, more accurate
+    pairs = [(query, c["document"]) for c in candidates]
+    rerank_scores = state["reranker"].predict(pairs)
+    for candidate, score in zip(candidates, rerank_scores):
+        candidate["rerank_score"] = round(float(score), 4)
+
+    candidates.sort(key=lambda x: x["rerank_score"], reverse=True)
+    return candidates[:top_k]
 
 
 @app.post("/search")

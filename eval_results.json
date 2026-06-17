@@ -1,0 +1,33 @@
+{
+  "summary": {
+    "faithfulness": 0.625,
+    "answer_relevancy": 1.0,
+    "context_precision": 0.8125
+  },
+  "per_question": [
+    {
+      "question": "dynamic programming problems asked at amazon",
+      "faithfulness": 0.5,
+      "answer_relevancy": 1.0,
+      "context_precision": 0.5
+    },
+    {
+      "question": "SQL queries involving salary comparisons",
+      "faithfulness": 0.5,
+      "answer_relevancy": 1.0,
+      "context_precision": 1.0
+    },
+    {
+      "question": "binary search on a sorted or rotated array",
+      "faithfulness": 1.0,
+      "answer_relevancy": 1.0,
+      "context_precision": 0.75
+    },
+    {
+      "question": "easy array problems for beginners",
+      "faithfulness": 0.5,
+      "answer_relevancy": 1.0,
+      "context_precision": 1.0
+    }
+  ]
+}
