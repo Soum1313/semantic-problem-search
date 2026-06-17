@@ -1,0 +1,7 @@
+sentence-transformers==3.4.1
+chromadb==0.6.3
+fastapi==0.115.12
+uvicorn==0.34.2
+google-generativeai==0.8.5
+python-dotenv==1.1.0
+beautifulsoup4==4.13.4
